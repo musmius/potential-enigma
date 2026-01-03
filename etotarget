@@ -1,0 +1,586 @@
+-- ADVANCED PLAYER TARGET SYSTEM v4.0
+-- Distance gösterimi + Shift ile GUI aç/kapa
+
+-- SERVİSLER
+local Players = game:GetService("Players")
+local StarterGui = game:GetService("StarterGui")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+
+-- DEĞİŞKENLER
+local player = Players.LocalPlayer
+local currentTarget = nil
+local teleporting = false
+local teleportDistance = 3
+local guiVisible = true
+
+------------------------------------------------------------
+-- 1. HEDEFLEME SİSTEMİ
+------------------------------------------------------------
+local function targetPlayer(targetPlayer)
+    if not targetPlayer then return false end
+    
+    -- Önceki hedefi temizle
+    if currentTarget then
+        print("Önceki hedef temizlendi: " .. currentTarget.name)
+    end
+    
+    -- Yeni hedef
+    currentTarget = {
+        player = targetPlayer,
+        name = targetPlayer.Name,
+        displayName = targetPlayer.DisplayName,
+        userId = targetPlayer.UserId
+    }
+    
+    StarterGui:SetCore("SendNotification", {
+        Title = "🎯 HEDEF KİLİTLENDİ",
+        Text = currentTarget.displayName .. " hedeflendi!",
+        Duration = 3
+    })
+    
+    return true
+end
+
+------------------------------------------------------------
+-- 2. MESAFE HESAPLAMA
+------------------------------------------------------------
+local function getTargetDistance()
+    if not currentTarget or not currentTarget.player then
+        return 0
+    end
+    
+    local localChar = player.Character
+    local targetChar = currentTarget.player.Character
+    
+    if not localChar or not targetChar then
+        return 0
+    end
+    
+    local localHRP = localChar:FindFirstChild("HumanoidRootPart")
+    local targetHRP = targetChar:FindFirstChild("HumanoidRootPart")
+    
+    if not localHRP or not targetHRP then
+        return 0
+    end
+    
+    return math.floor((localHRP.Position - targetHRP.Position).Magnitude)
+end
+
+------------------------------------------------------------
+-- 3. IŞINLANMA SİSTEMİ (SAFE MODE)
+------------------------------------------------------------
+local function teleportToTarget()
+    if not currentTarget or not currentTarget.player then
+        StarterGui:SetCore("SendNotification", {
+            Title = "⚠️ HEDEF YOK",
+            Text = "Önce bir oyuncuyu hedefle!",
+            Duration = 2
+        })
+        return false
+    end
+    
+    if teleporting then return false end
+    
+    local distance = getTargetDistance()
+    
+    -- Eğer çok uzaksa uyarı göster
+    if distance > 300 then
+        StarterGui:SetCore("SendNotification", {
+            Title = "⚠️ ÇOK UZAK",
+            Text = "Hedef çok uzak! (" .. distance .. " studs)",
+            Duration = 3
+        })
+        return false
+    end
+    
+    teleporting = true
+    
+    local localChar = player.Character
+    local targetChar = currentTarget.player.Character
+    
+    if not localChar or not targetChar then
+        teleporting = false
+        return false
+    end
+    
+    local localHRP = localChar:FindFirstChild("HumanoidRootPart")
+    local targetHRP = targetChar:FindFirstChild("HumanoidRootPart")
+    
+    if not localHRP or not targetHRP then
+        teleporting = false
+        return false
+    end
+    
+    -- Işınlanma pozisyonu (SAFE)
+    local targetPos = targetHRP.Position
+    local targetCFrame = targetHRP.CFrame
+    local teleportPos = targetPos + (targetCFrame.LookVector * teleportDistance)
+    
+    -- Teleport
+    local tweenInfo = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+    local tween = TweenService:Create(localHRP, tweenInfo, {
+        CFrame = CFrame.new(teleportPos)
+    })
+    
+    tween:Play()
+    
+    tween.Completed:Connect(function()
+        teleporting = false
+        StarterGui:SetCore("SendNotification", {
+            Title = "✅ IŞINLANMA TAMAM",
+            Text = currentTarget.displayName .. "'a ulaşıldı!",
+            Duration = 2
+        })
+    end)
+    
+    return true
+end
+
+------------------------------------------------------------
+-- 4. TUŞ KONTROLLERİ
+------------------------------------------------------------
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    
+    -- F TUŞU ile ışınlanma
+    if input.KeyCode == Enum.KeyCode.F then
+        teleportToTarget()
+    end
+    
+    -- SHIFT TUŞU ile GUI aç/kapa
+    if input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then
+        guiVisible = not guiVisible
+        local gui = player.PlayerGui:FindFirstChild("TargetGUI")
+        if gui then
+            gui.Enabled = guiVisible
+            
+            StarterGui:SetCore("SendNotification", {
+                Title = guiVisible and "📱 GUI AÇIK" or "📱 GUI KAPALI",
+                Text = "Shift tuşu ile kontrol edebilirsin",
+                Duration = 2
+            })
+        end
+    end
+end)
+
+------------------------------------------------------------
+-- 5. GELİŞMİŞ GUI
+------------------------------------------------------------
+local function createAdvancedGUI()
+    local playerGui = player:WaitForChild("PlayerGui")
+    
+    -- Eski GUI'yi temizle
+    local oldGUI = playerGui:FindFirstChild("TargetGUI")
+    if oldGUI then oldGUI:Destroy() end
+    
+    -- Yeni ScreenGui
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "TargetGUI"
+    screenGui.ResetOnSpawn = false
+    screenGui.Enabled = guiVisible
+    screenGui.Parent = playerGui
+    
+    -- MAIN FRAME
+    local mainFrame = Instance.new("Frame")
+    mainFrame.Name = "MainFrame"
+    mainFrame.Size = UDim2.new(0, 380, 0, 500)
+    mainFrame.Position = UDim2.new(0.05, 0, 0.3, 0)
+    mainFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 40)
+    mainFrame.BackgroundTransparency = 0.1
+    mainFrame.BorderSizePixel = 2
+    mainFrame.BorderColor3 = Color3.fromRGB(60, 60, 80)
+    mainFrame.Parent = screenGui
+    
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 10)
+    corner.Parent = mainFrame
+    
+    -- BAŞLIK BAR
+    local titleBar = Instance.new("Frame")
+    titleBar.Size = UDim2.new(1, 0, 0, 40)
+    titleBar.Position = UDim2.new(0, 0, 0, 0)
+    titleBar.BackgroundColor3 = Color3.fromRGB(40, 40, 65)
+    titleBar.Parent = mainFrame
+    
+    local titleCorner = Instance.new("UICorner")
+    titleCorner.CornerRadius = UDim.new(0, 10)
+    titleCorner.Parent = titleBar
+    
+    -- BAŞLIK TEXT
+    local titleText = Instance.new("TextLabel")
+    titleText.Text = "🎯 TARGET SYSTEM v4.0"
+    titleText.Size = UDim2.new(1, 0, 1, 0)
+    titleText.Position = UDim2.new(0, 0, 0, 0)
+    titleText.BackgroundTransparency = 1
+    titleText.TextColor3 = Color3.fromRGB(255, 150, 150)
+    titleText.Font = Enum.Font.GothamBold
+    titleText.TextSize = 16
+    titleText.Parent = titleBar
+    
+    -- INFO TEXT
+    local infoText = Instance.new("TextLabel")
+    infoText.Text = "Shift: GUI • F: Teleport"
+    infoText.Size = UDim2.new(1, 0, 0, 15)
+    infoText.Position = UDim2.new(0, 0, 1, -15)
+    infoText.BackgroundTransparency = 1
+    infoText.TextColor3 = Color3.fromRGB(150, 200, 255)
+    infoText.Font = Enum.Font.Gotham
+    infoText.TextSize = 10
+    infoText.Parent = titleBar
+    
+    -- CURRENT TARGET FRAME
+    local targetFrame = Instance.new("Frame")
+    targetFrame.Size = UDim2.new(1, -20, 0, 90)
+    targetFrame.Position = UDim2.new(0, 10, 0, 50)
+    targetFrame.BackgroundColor3 = Color3.fromRGB(40, 40, 65)
+    targetFrame.Parent = mainFrame
+    
+    local targetCorner = Instance.new("UICorner")
+    targetCorner.CornerRadius = UDim.new(0, 8)
+    targetCorner.Parent = targetFrame
+    
+    -- TARGET TITLE
+    local targetTitle = Instance.new("TextLabel")
+    targetTitle.Text = "CURRENT TARGET"
+    targetTitle.Size = UDim2.new(1, 0, 0, 20)
+    targetTitle.Position = UDim2.new(0, 0, 0, 5)
+    targetTitle.BackgroundTransparency = 1
+    targetTitle.TextColor3 = Color3.fromRGB(255, 200, 100)
+    targetTitle.Font = Enum.Font.GothamBold
+    targetTitle.TextSize = 14
+    targetTitle.Parent = targetFrame
+    
+    -- TARGET NAME
+    local targetName = Instance.new("TextLabel")
+    targetName.Name = "TargetName"
+    targetName.Text = "HEDEF YOK"
+    targetName.Size = UDim2.new(1, 0, 0, 25)
+    targetName.Position = UDim2.new(0, 0, 0, 25)
+    targetName.BackgroundTransparency = 1
+    targetName.TextColor3 = Color3.fromRGB(255, 100, 100)
+    targetName.Font = Enum.Font.GothamBold
+    targetName.TextSize = 18
+    targetName.Parent = targetFrame
+    
+    -- TARGET DISTANCE
+    local targetDistance = Instance.new("TextLabel")
+    targetDistance.Name = "TargetDistance"
+    targetDistance.Text = "Mesafe: -- studs"
+    targetDistance.Size = UDim2.new(1, 0, 0, 20)
+    targetDistance.Position = UDim2.new(0, 0, 0, 55)
+    targetDistance.BackgroundTransparency = 1
+    targetDistance.TextColor3 = Color3.fromRGB(150, 255, 150)
+    targetDistance.Font = Enum.Font.Gotham
+    targetDistance.TextSize = 14
+    targetDistance.Parent = targetFrame
+    
+    -- F KEY INFO
+    local fKeyFrame = Instance.new("Frame")
+    fKeyFrame.Size = UDim2.new(1, -20, 0, 40)
+    fKeyFrame.Position = UDim2.new(0, 10, 0, 150)
+    fKeyFrame.BackgroundColor3 = Color3.fromRGB(50, 50, 75)
+    fKeyFrame.Parent = mainFrame
+    
+    local fKeyCorner = Instance.new("UICorner")
+    fKeyCorner.CornerRadius = UDim.new(0, 8)
+    fKeyCorner.Parent = fKeyFrame
+    
+    local fKeyText = Instance.new("TextLabel")
+    fKeyText.Text = "F TUŞU: Hedefe ışınlan"
+    fKeyText.Size = UDim2.new(1, 0, 1, 0)
+    fKeyText.Position = UDim2.new(0, 0, 0, 0)
+    fKeyText.BackgroundTransparency = 1
+    fKeyText.TextColor3 = Color3.fromRGB(150, 255, 150)
+    fKeyText.Font = Enum.Font.GothamBold
+    fKeyText.TextSize = 14
+    fKeyText.Parent = fKeyFrame
+    
+    -- SHIFT KEY INFO
+    local shiftKeyFrame = Instance.new("Frame")
+    shiftKeyFrame.Size = UDim2.new(1, -20, 0, 40)
+    shiftKeyFrame.Position = UDim2.new(0, 10, 0, 195)
+    shiftKeyFrame.BackgroundColor3 = Color3.fromRGB(50, 50, 75)
+    shiftKeyFrame.Parent = mainFrame
+    
+    local shiftKeyCorner = Instance.new("UICorner")
+    shiftKeyCorner.CornerRadius = UDim.new(0, 8)
+    shiftKeyCorner.Parent = shiftKeyFrame
+    
+    local shiftKeyText = Instance.new("TextLabel")
+    shiftKeyText.Text = "SHIFT TUŞU: GUI aç/kapa"
+    shiftKeyText.Size = UDim2.new(1, 0, 1, 0)
+    shiftKeyText.Position = UDim2.new(0, 0, 0, 0)
+    shiftKeyText.BackgroundTransparency = 1
+    shiftKeyText.TextColor3 = Color3.fromRGB(150, 200, 255)
+    shiftKeyText.Font = Enum.Font.GothamBold
+    shiftKeyText.TextSize = 14
+    shiftKeyText.Parent = shiftKeyFrame
+    
+    -- PLAYER LIST SCROLL
+    local scrollFrame = Instance.new("ScrollingFrame")
+    scrollFrame.Size = UDim2.new(1, -20, 0, 200)
+    scrollFrame.Position = UDim2.new(0, 10, 0, 245)
+    scrollFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 35)
+    scrollFrame.BorderSizePixel = 0
+    scrollFrame.ScrollBarThickness = 8
+    scrollFrame.ScrollBarImageColor3 = Color3.fromRGB(100, 100, 150)
+    scrollFrame.Parent = mainFrame
+    
+    local scrollCorner = Instance.new("UICorner")
+    scrollCorner.CornerRadius = UDim.new(0, 8)
+    scrollCorner.Parent = scrollFrame
+    
+    local listTitle = Instance.new("TextLabel")
+    listTitle.Text = "ONLINE PLAYERS"
+    listTitle.Size = UDim2.new(1, 0, 0, 25)
+    listTitle.Position = UDim2.new(0, 0, 0, 0)
+    listTitle.BackgroundTransparency = 1
+    listTitle.TextColor3 = Color3.fromRGB(150, 200, 255)
+    listTitle.Font = Enum.Font.GothamBold
+    listTitle.TextSize = 14
+    listTitle.Parent = scrollFrame
+    
+    -- PLAYER COUNT
+    local playerCount = Instance.new("TextLabel")
+    playerCount.Name = "PlayerCount"
+    playerCount.Text = "0"
+    playerCount.Size = UDim2.new(0, 40, 0, 25)
+    playerCount.Position = UDim2.new(1, -45, 0, 0)
+    playerCount.BackgroundTransparency = 1
+    playerCount.TextColor3 = Color3.fromRGB(255, 200, 100)
+    playerCount.Font = Enum.Font.GothamBold
+    playerCount.TextSize = 14
+    playerCount.TextXAlignment = Enum.TextXAlignment.Right
+    playerCount.Parent = listTitle
+    
+    -- REFRESH BUTTON
+    local refreshBtn = Instance.new("TextButton")
+    refreshBtn.Text = "🔄 REFRESH LIST"
+    refreshBtn.Size = UDim2.new(1, -20, 0, 35)
+    refreshBtn.Position = UDim2.new(0, 10, 0, 455)
+    refreshBtn.BackgroundColor3 = Color3.fromRGB(80, 160, 80)
+    refreshBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    refreshBtn.Font = Enum.Font.GothamBold
+    refreshBtn.TextSize = 14
+    refreshBtn.Parent = mainFrame
+    
+    local refreshCorner = Instance.new("UICorner")
+    refreshCorner.CornerRadius = UDim.new(0, 8)
+    refreshCorner.Parent = refreshBtn
+    
+    -- SÜRÜKLEME SİSTEMİ
+    local dragging = false
+    local dragStart
+    local startPos
+    
+    local function update(input)
+        local delta = input.Position - dragStart
+        mainFrame.Position = UDim2.new(
+            startPos.X.Scale, startPos.X.Offset + delta.X,
+            startPos.Y.Scale, startPos.Y.Offset + delta.Y
+        )
+    end
+    
+    titleBar.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = true
+            dragStart = input.Position
+            startPos = mainFrame.Position
+        end
+    end)
+    
+    titleBar.InputChanged:Connect(function(input)
+        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+            update(input)
+        end
+    end)
+    
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+            update(input)
+        end
+    end)
+    
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = false
+        end
+    end)
+    
+    -- OYUNCU LİSTESİ GÜNCELLE
+    local function updatePlayerList()
+        local players = {}
+        for _, p in pairs(Players:GetPlayers()) do
+            if p ~= player then
+                table.insert(players, p)
+            end
+        end
+        
+        table.sort(players, function(a, b)
+            return a.Name:lower() < b.Name:lower()
+        end)
+        
+        -- Temizle
+        for _, child in pairs(scrollFrame:GetChildren()) do
+            if child:IsA("Frame") and child.Name:find("Player_") then
+                child:Destroy()
+            end
+        end
+        
+        -- Ekle
+        local yOffset = 30
+        for i, p in ipairs(players) do
+            local itemFrame = Instance.new("Frame")
+            itemFrame.Name = "Player_" .. p.Name
+            itemFrame.Size = UDim2.new(1, -10, 0, 40)
+            itemFrame.Position = UDim2.new(0, 5, 0, yOffset)
+            itemFrame.BackgroundColor3 = i % 2 == 0 and Color3.fromRGB(35, 35, 50) or Color3.fromRGB(45, 45, 60)
+            itemFrame.Parent = scrollFrame
+            
+            local itemCorner = Instance.new("UICorner")
+            itemCorner.CornerRadius = UDim.new(0, 6)
+            itemCorner.Parent = itemFrame
+            
+            -- Oyuncu adı
+            local nameLabel = Instance.new("TextLabel")
+            nameLabel.Text = p.DisplayName
+            nameLabel.Size = UDim2.new(0.7, 0, 1, 0)
+            nameLabel.Position = UDim2.new(0, 10, 0, 0)
+            nameLabel.BackgroundTransparency = 1
+            nameLabel.TextColor3 = Color3.fromRGB(255, 255, 200)
+            nameLabel.Font = Enum.Font.Gotham
+            nameLabel.TextSize = 14
+            nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+            nameLabel.Parent = itemFrame
+            
+            -- Target butonu
+            local targetBtn = Instance.new("TextButton")
+            targetBtn.Text = "🎯 TARGET"
+            targetBtn.Size = UDim2.new(0.3, -10, 0, 30)
+            targetBtn.Position = UDim2.new(0.7, 0, 0, 5)
+            targetBtn.BackgroundColor3 = Color3.fromRGB(80, 120, 200)
+            targetBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+            targetBtn.Font = Enum.Font.GothamBold
+            targetBtn.TextSize = 12
+            targetBtn.Parent = itemFrame
+            
+            local btnCorner = Instance.new("UICorner")
+            btnCorner.CornerRadius = UDim.new(0, 6)
+            btnCorner.Parent = targetBtn
+            
+            -- Buton click
+            targetBtn.MouseButton1Click:Connect(function()
+                targetPlayer(p)
+                
+                -- Tüm butonları sıfırla
+                for _, child in pairs(scrollFrame:GetChildren()) do
+                    if child:IsA("Frame") and child.Name:find("Player_") then
+                        local otherBtn = child:FindFirstChild("TextButton")
+                        if otherBtn then
+                            otherBtn.BackgroundColor3 = Color3.fromRGB(80, 120, 200)
+                            otherBtn.Text = "🎯 TARGET"
+                        end
+                    end
+                end
+                
+                -- Seçili butonu güncelle
+                targetBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+                targetBtn.Text = "✅ TARGETED"
+            end)
+            
+            yOffset = yOffset + 45
+        end
+        
+        -- Scroll boyutu
+        scrollFrame.CanvasSize = UDim2.new(0, 0, 0, yOffset)
+        playerCount.Text = #players
+    end
+    
+    -- REFRESH BUTON EVENT
+    refreshBtn.MouseButton1Click:Connect(function()
+        updatePlayerList()
+        StarterGui:SetCore("SendNotification", {
+            Title = "🔄 LİSTE GÜNCELLENDİ",
+            Text = "Oyuncu listesi yenilendi",
+            Duration = 2
+        })
+    end)
+    
+    -- İlk güncelleme
+    updatePlayerList()
+    
+    -- GUI UPDATE LOOP
+    spawn(function()
+        while wait(0.5) do
+            -- Current target güncelle
+            if currentTarget and currentTarget.player then
+                if currentTarget.player.Parent then
+                    targetName.Text = currentTarget.displayName
+                    targetName.TextColor3 = Color3.fromRGB(100, 255, 100)
+                    
+                    -- Mesafe güncelle
+                    local distance = getTargetDistance()
+                    targetDistance.Text = "Mesafe: " .. distance .. " studs"
+                    
+                    -- Mesafe renkleri
+                    if distance > 200 then
+                        targetDistance.TextColor3 = Color3.fromRGB(255, 100, 100)
+                    elseif distance > 100 then
+                        targetDistance.TextColor3 = Color3.fromRGB(255, 200, 100)
+                    else
+                        targetDistance.TextColor3 = Color3.fromRGB(150, 255, 150)
+                    end
+                else
+                    targetName.Text = currentTarget.displayName .. " (OFFLINE)"
+                    targetName.TextColor3 = Color3.fromRGB(150, 150, 150)
+                    targetDistance.Text = "Mesafe: OFFLINE"
+                    targetDistance.TextColor3 = Color3.fromRGB(150, 150, 150)
+                end
+            else
+                targetName.Text = "HEDEF YOK"
+                targetName.TextColor3 = Color3.fromRGB(255, 100, 100)
+                targetDistance.Text = "Mesafe: -- studs"
+                targetDistance.TextColor3 = Color3.fromRGB(150, 150, 150)
+            end
+        end
+    end)
+    
+    -- Auto-refresh loop
+    spawn(function()
+        while wait(10) do
+            updatePlayerList()
+        end
+    end)
+    
+    return screenGui
+end
+
+------------------------------------------------------------
+-- 6. SİSTEM BAŞLATMA
+------------------------------------------------------------
+createAdvancedGUI()
+
+print("========================================")
+print("🎯 PLAYER TARGET SYSTEM v4.0")
+print("========================================")
+print("✅ YENİ ÖZELLİKLER:")
+print("• Real-time distance gösterimi")
+print("• Shift tuşu ile GUI aç/kapa")
+print("• Mesafe renk kodlaması (yeşil/kırmızı)")
+print("• Uzak mesafe için uyarı")
+print("• Auto-refresh (10 saniye)")
+print("")
+print("⚡ KONTROLLER:")
+print("• F: Hedefe ışınlan")
+print("• Shift: GUI aç/kapa")
+print("• 🔄: Manuel güncelleme")
+print("• Başlık bar'ını tutup sürükle")
+print("========================================")
+
+StarterGui:SetCore("SendNotification", {
+    Title = "🎯 TARGET SYSTEM v4.0",
+    Text = "GUI açıldı! Shift tuşu ile açıp kapatabilirsin.",
+    Duration = 5
+})
